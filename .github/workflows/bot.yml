@@ -5,9 +5,15 @@ on:
     - cron: "0 */3 * * *"
     - cron: "45 */3 * * *"
   workflow_dispatch:
+    inputs:
+      run_minutes:
+        description: "Minutes to run the bot before the handoff (leave empty for 345)"
+        required: false
+        default: "345"
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: vidbot26
@@ -31,6 +37,7 @@ jobs:
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          RUN_MINUTES: ${{ inputs.run_minutes }}
         run: |
           set +e
           if [ -n "$YT_COOKIES" ]; then
@@ -40,11 +47,38 @@ jobs:
           else
             echo "No YouTube cookies secret"
           fi
+          minutes="${RUN_MINUTES:-345}"
+          case "$minutes" in ''|*[!0-9]*) minutes=345 ;; esac
+          echo "Running the bot for up to ${minutes} minutes"
           sed -i "s|ضع_التوكن_هنا|${BOT_TOKEN}|" bot.py
-          timeout 20700 python -u bot.py
+          timeout $((minutes * 60)) python -u bot.py
           code=$?
+          echo "$code" > "$RUNNER_TEMP/bot_exit"
+          echo "Bot exited with code $code"
           if [ "$code" -eq 124 ]; then
-            echo "Reached the 5h45m limit. The next scheduled run restarts the bot."
+            echo "Reached the ${minutes} minute limit. The next run takes over."
             exit 0
           fi
           exit $code
+      - name: Queue the next run
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -u
+          api="https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/bot.yml"
+          exit_code=$(cat "$RUNNER_TEMP/bot_exit" 2>/dev/null || echo missing)
+          echo "Bot exit code: ${exit_code}"
+          if [ "$exit_code" != "0" ] && [ "$exit_code" != "124" ]; then
+            echo "The bot did not end normally, so no run is queued. The cron stays as the fallback."
+            exit 0
+          fi
+          busy=$(curl -s -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${api}/runs?per_page=10" | jq '[.workflow_runs[] | select(.status != "completed")] | length')
+          echo "Unfinished runs right now: ${busy}"
+          if [ "${busy:-0}" -gt 1 ]; then
+            echo "Another run is already waiting, so nothing is queued. The chain does not fork."
+            exit 0
+          fi
+          http=$(curl -s -o "$RUNNER_TEMP/dispatch.json" -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "${api}/dispatches" -d '{"ref":"main"}')
+          echo "Dispatch returned HTTP ${http}"
+          if [ "$http" != "204" ]; then cat "$RUNNER_TEMP/dispatch.json"; fi

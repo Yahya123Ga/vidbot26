@@ -1,0 +1,47 @@
+name: YT probe 7
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+          pip install --quiet "yt-dlp[default,curl-cffi]" bgutil-ytdlp-pot-provider
+      - name: Start PO token provider
+        run: |
+          docker run --name bgutil-provider -d --init -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider:latest
+          for i in $(seq 1 40); do curl -fsS http://127.0.0.1:4416/ping >/dev/null 2>&1 && break; sleep 2; done
+          curl -sS http://127.0.0.1:4416/ping || true
+      - name: Try real download
+        run: |
+          python -u - <<'PY'
+          import os, glob
+          import yt_dlp
+          from yt_dlp.networking.impersonate import ImpersonateTarget
+          urls = ["https://www.youtube.com/shorts/DQfRc5pKyWU", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
+          for u in urls:
+              for client in [None, "web", "ios"]:
+                  opts = {"quiet": True, "no_warnings": True, "format": "bv*+ba/b",
+                          "outtmpl": "/tmp/dl/%(id)s.%(ext)s", "socket_timeout": 30,
+                          "impersonate": ImpersonateTarget("chrome"), "retries": 1}
+                  if client:
+                      opts["extractor_args"] = {"youtube": {"player_client": [client]}}
+                  try:
+                      with yt_dlp.YoutubeDL(opts) as ydl:
+                          info = ydl.extract_info(u, download=True)
+                      fn = ydl.prepare_filename(info)
+                      cands = glob.glob("/tmp/dl/*")
+                      size = max((os.path.getsize(f) for f in cands), default=0)
+                      print("OK client=%s %s title=%r file=%s size=%d" % (client, u[-11:], (info.get("title") or "")[:30], fn[-40:], size))
+                  except Exception as e:
+                      print("FAIL client=%s %s %s %s" % (client, u[-11:], type(e).__name__, str(e)[:130].replace("\n", " ")))
+          print("PROBE7 DONE")
+          PY

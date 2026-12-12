@@ -1,0 +1,65 @@
+name: YT probe
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Probe downloader instances
+        run: |
+          pip install --quiet requests
+          python -u - <<'PY'
+          import json, requests
+
+          SHORTS = "https://www.youtube.com/shorts/DQfRc5pKyWU"
+          H = {"Accept": "application/json", "Content-Type": "application/json",
+               "User-Agent": "Mozilla/5.0"}
+
+          apis = []
+          for src in ["https://instances.cobalt.best/instances.json"]:
+              try:
+                  r = requests.get(src, timeout=20, headers={"User-Agent": "Mozilla/5.0"})
+                  print("LIST", src, r.status_code, len(r.text))
+                  data = r.json()
+                  for x in data:
+                      api = (x.get("api") or "").rstrip("/")
+                      if api and x.get("api_online") and not x.get("turnstile") and x.get("protocol") == "https":
+                          apis.append(api)
+              except Exception as e:
+                  print("LIST FAIL", src, type(e).__name__, str(e)[:80])
+          seeds = ["https://cobalt-api.kwiatekmiki.com", "https://cobalt-api.ayo.tf",
+                   "https://cobalt-api.drhyperion.org", "https://api.c0b4lt.ru", "https://co.eepy.today"]
+          for s in seeds:
+              if s not in apis:
+                  apis.append(s)
+          print("TOTAL INSTANCES", len(apis))
+
+          for api in apis[:25]:
+              for path in ["/", "/api/json"]:
+                  try:
+                      r = requests.post(api + path, json={"url": SHORTS, "videoQuality": "720"},
+                                        headers=H, timeout=25)
+                      body = r.text[:300].replace("\n", " ")
+                      print(f"TRY {api}{path} -> {r.status_code} {body}")
+                      if r.status_code == 200 and '"url"' in r.text:
+                          try:
+                              j = r.json()
+                              u = j.get("url")
+                              if u:
+                                  g = requests.get(u, headers={"User-Agent": "Mozilla/5.0", "Range": "bytes=0-2047"},
+                                                   timeout=25, stream=True)
+                                  print(f"   MEDIA {g.status_code} ct={g.headers.get('content-type')} cl={g.headers.get('content-length')}")
+                                  g.close()
+                          except Exception as e:
+                              print("   MEDIA PARSE FAIL", type(e).__name__)
+                          break
+                  except Exception as e:
+                      print(f"TRY {api}{path} -> FAIL {type(e).__name__} {str(e)[:80]}")
+          print("PROBE DONE")
+          PY

@@ -36,17 +36,9 @@ jobs:
       - name: Run bot
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
-          YT_COOKIES: ${{ secrets.YT_COOKIES }}
           RUN_MINUTES: ${{ inputs.run_minutes }}
         run: |
           set +e
-          if [ -n "$YT_COOKIES" ]; then
-            printf '%s' "$YT_COOKIES" | base64 -d > "$RUNNER_TEMP/yt_cookies.txt"
-            export YT_COOKIES_FILE="$RUNNER_TEMP/yt_cookies.txt"
-            echo "YouTube cookies file ready"
-          else
-            echo "No YouTube cookies secret"
-          fi
           minutes="${RUN_MINUTES:-345}"
           case "$minutes" in ''|*[!0-9]*) minutes=345 ;; esac
           echo "Running the bot for up to ${minutes} minutes"

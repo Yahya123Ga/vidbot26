@@ -247,9 +247,6 @@ def process_keyboard_download(message):
         'quiet': True,
         'no_warnings': True
     }
-    cookie_file = os.environ.get('YT_COOKIES_FILE')
-    if cookie_file and os.path.exists(cookie_file):
-        ydl_opts['cookiefile'] = cookie_file
     if is_audio:
         ydl_opts.update({
             'format': 'bestaudio/best',
@@ -326,9 +323,6 @@ def send_audio_from_link(chat_id, link, lang, user_id):
             'preferredquality': '192',
         }],
     }
-    cookie_file = os.environ.get('YT_COOKIES_FILE')
-    if cookie_file and os.path.exists(cookie_file):
-        ydl_opts['cookiefile'] = cookie_file
     try:
         if not os.path.exists('downloads'):
             os.makedirs('downloads')
